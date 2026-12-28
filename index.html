@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>SIM Madrasah Terpadu — PWA</title>
+
+  <!-- PWA Manifest & Theme -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#183223">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="apple-touch-icon" href="./icon-192.svg">
+  <link rel="icon" href="./icon-192.svg" type="image/svg+xml">
+
+  <!-- Fonts & Visual Libraries -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/style.css?v=2.0.0">
+
+  <script defer src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+  <div id="topProgress" class="top-progress"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- PUBLIC QR VERIFICATION VIEW (#kwitansi=...) -->
+  <div id="verifyView" class="login-wrapper hidden">
+    <div class="card" style="max-width:480px;width:100%;text-align:center;padding:30px;">
+      <div class="brand-badge-lg" style="margin:0 auto 14px;">QR</div>
+      <h2 style="margin:0 0 8px;">Verifikasi Kwitansi Resmi</h2>
+      <div id="verifyBody" style="font-size:13.5px;color:var(--text-secondary);">Memeriksa tanda tangan QR HMAC...</div>
+      <button type="button" class="btn btn-forest" style="margin-top:20px;" onclick="window.location.hash='';location.reload();">Buka Aplikasi</button>
+    </div>
+  </div>
+
+  <!-- LOGIN VIEW -->
+  <div id="loginView" class="login-wrapper">
+    <div class="login-card">
+      <div class="login-brand">
+        <div>
+          <div class="brand-badge-lg" id="loginLogo">SM</div>
+          <h1 id="loginTitle">SIM Madrasah Terpadu</h1>
+          <p>Platform manajemen madrasah berbasis REST API Google Apps Script &amp; PWA. Cepat, aman, siap dipasang di desktop dan HP.</p>
+        </div>
+        <div class="login-features">
+          <div class="login-feature-pill"><i data-lucide="zap"></i><span>Turbo2 SWR + Batcher 1-RTT tanpa jeda</span></div>
+          <div class="login-feature-pill"><i data-lucide="wallet"></i><span>Tagihan multi-bulan, 1 bukti bayar &amp; QR HMAC</span></div>
+          <div class="login-feature-pill"><i data-lucide="printer"></i><span>Struk thermal 58/80mm (Bluetooth &amp; RawBT)</span></div>
+          <div class="login-feature-pill"><i data-lucide="message-circle"></i><span>WA Gateway Fonnte, Blast Batch &amp; CRM Kontak</span></div>
+        </div>
+      </div>
+
+      <div class="login-form-side">
+        <h2>Masuk ke Aplikasi</h2>
+        <p class="login-subtitle">Masuk dengan akun internal atau akses darurat hasil setup.</p>
+        <div id="loginAlert" class="login-alert hidden" role="alert"></div>
+
+        <form id="loginForm" onsubmit="App.handleLogin(event)">
+          <div class="form-group">
+            <label class="form-label" for="loginUser">Username atau Email</label>
+            <input id="loginUser" class="form-control" type="text" placeholder="Contoh: darurat / admin" autocomplete="username" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="loginPass">Kata Sandi</label>
+            <input id="loginPass" class="form-control" type="password" placeholder="Masukkan kata sandi" autocomplete="current-password" required>
+          </div>
+          <button type="submit" id="btnLogin" class="btn btn-forest" style="width:100%;min-height:46px;font-size:14px;">
+            <span>Masuk ke Dashboard</span><i data-lucide="arrow-right"></i>
+          </button>
+        </form>
+
+        <div class="setup-banner">
+          <strong>Petunjuk Pertama Kali:</strong> Jalankan <code>setupAppEnvironment()</code> di Apps Script untuk mendapatkan akun <code>darurat</code> dan sandi acaknya di Log eksekusi. Setelah masuk, buat akun admin &amp; staf di menu <strong>Pengguna &amp; RBAC</strong>.
+        </div>
+        <button type="button" id="btnInstallLogin" class="btn btn-lime btn-sm hidden" style="margin-top:12px;" onclick="App.installPwa()">
+          <i data-lucide="download"></i><span>Pasang Aplikasi (PWA)</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AUTHENTICATED APP SHELL -->
+  <div id="appShell" class="app-shell hidden">
+    <div id="sidebarBackdrop" class="sidebar-backdrop" onclick="App.closeMobileSidebar()"></div>
+
+    <aside id="sidebar" class="sidebar" aria-label="Navigasi Utama">
+      <div class="sidebar-brand">
+        <div class="brand-logo" id="sbLogo">SM</div>
+        <div class="brand-text">
+          <div class="brand-title">SIM Madrasah</div>
+          <div class="brand-sub" id="sbSub">MTs Al-Hikmah</div>
+        </div>
+      </div>
+
+      <nav class="nav-scroll" id="sidebarNav">
+        <div class="nav-group-label">Ruang Kerja</div>
+        <button class="nav-item active" data-sec="dashboard" onclick="App.go('dashboard')"><i data-lucide="layout-dashboard"></i><span class="nav-label">Dashboard</span></button>
+
+        <div class="nav-group-label">Operasional</div>
+        <button class="nav-item" data-sec="presensi" onclick="App.go('presensi')"><i data-lucide="calendar-check-2"></i><span class="nav-label">Presensi Guru</span></button>
+        <button class="nav-item" data-sec="tagihan" onclick="App.go('tagihan')"><i data-lucide="wallet"></i><span class="nav-label">Tagihan &amp; Bayar</span><span class="nav-badge hidden" id="badgeVerif">0</span></button>
+        <button class="nav-item" data-sec="struk" onclick="App.go('struk')"><i data-lucide="printer"></i><span class="nav-label">Struk &amp; Printer</span></button>
+
+        <div class="nav-group-label">Akademik</div>
+        <button class="nav-item" data-sec="buku_induk" onclick="App.go('buku_induk')"><i data-lucide="book-user"></i><span class="nav-label">Buku Induk</span></button>
+        <button class="nav-item" data-sec="rdm" onclick="App.go('rdm')"><i data-lucide="file-spreadsheet"></i><span class="nav-label">Nilai RDM</span></button>
+        <button class="nav-item" data-sec="kelas_mutasi" onclick="App.go('kelas_mutasi')"><i data-lucide="school"></i><span class="nav-label">Kelas &amp; Mutasi</span></button>
+
+        <div class="nav-group-label">Komunikasi &amp; CRM</div>
+        <button class="nav-item" data-sec="notifikasi" onclick="App.go('notifikasi')"><i data-lucide="message-circle"></i><span class="nav-label">WA &amp; Notifikasi</span><span class="nav-badge hidden" id="badgeAntri">0</span></button>
+        <button class="nav-item" data-sec="crm" onclick="App.go('crm')"><i data-lucide="contact-round"></i><span class="nav-label">CRM Kontak</span></button>
+
+        <div class="nav-group-label">SDM &amp; Sistem</div>
+        <button class="nav-item" data-sec="guru" onclick="App.go('guru')"><i data-lucide="users"></i><span class="nav-label">Data Guru</span></button>
+        <button class="nav-item" data-sec="users_rbac" onclick="App.go('users_rbac')"><i data-lucide="shield-check"></i><span class="nav-label">Pengguna &amp; RBAC</span></button>
+        <button class="nav-item" data-sec="master_kop" onclick="App.go('master_kop')"><i data-lucide="settings-2"></i><span class="nav-label">Master &amp; Rahasia</span></button>
+        <button class="nav-item" data-sec="audit_backup" onclick="App.go('audit_backup')"><i data-lucide="database-backup"></i><span class="nav-label">Audit, Backup &amp; Migrasi</span></button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button class="sidebar-footer-btn hidden" id="btnInstallPwa" onclick="App.installPwa()"><i data-lucide="download"></i><span class="sidebar-btn-text">Pasang App</span></button>
+        <button class="sidebar-footer-btn" onclick="App.toggleCollapse()"><i data-lucide="panel-left-close"></i><span class="sidebar-btn-text">Ciutkan</span></button>
+        <button class="sidebar-footer-btn logout" onclick="App.logout()"><i data-lucide="log-out"></i><span class="sidebar-btn-text">Keluar</span></button>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <button class="icon-btn square" onclick="App.toggleMenu()" aria-label="Menu"><i data-lucide="menu"></i></button>
+        <div class="global-search">
+          <i data-lucide="search" class="search-ico"></i>
+          <input id="globalSearch" type="search" placeholder="Cari siswa, guru, kwitansi, kontak..." oninput="App.globalSearch(this.value)" autocomplete="off">
+          <div id="globalSearchResults" class="search-dropdown hidden"></div>
+        </div>
+        <div class="topbar-right">
+          <span class="rtt-chip hidden" id="rttChip">0 ms</span>
+          <button class="icon-btn" id="btnRefresh" onclick="App.refreshCurrent(true)" title="Segarkan data terbaru (_fresh)" aria-label="Segarkan"><i data-lucide="refresh-cw"></i></button>
+          <button class="icon-btn" onclick="App.toggleTheme()" title="Tema Terang/Gelap" aria-label="Ganti tema"><i data-lucide="moon" id="themeIco"></i></button>
+          <div class="user-pill">
+            <div class="user-avatar" id="topAvatar">SA</div>
+            <div class="user-meta">
+              <div class="user-name" id="topName">-</div>
+              <div class="user-role" id="topRole">-</div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- SECTION: DASHBOARD -->
+      <section id="sec-dashboard" class="app-section active">
+        <div class="hero-banner">
+          <div>
+            <h1 id="heroGreet">Halo, Admin</h1>
+            <p id="heroSub">Dashboard operasional madrasah</p>
+          </div>
+          <div class="hero-actions">
+            <button class="btn btn-glass" onclick="App.go('tagihan');App.openBayarModal();"><i data-lucide="receipt"></i><span>Catat Bayar</span></button>
+            <button class="btn btn-lime" onclick="App.go('presensi')"><i data-lucide="calendar-check-2"></i><span>Presensi Guru</span></button>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-field"><select id="dFilterKelas" class="form-select"></select></div>
+          <div class="filter-field"><input id="dFilterStart" type="date" class="form-control"></div>
+          <div class="filter-field"><input id="dFilterEnd" type="date" class="form-control"></div>
+          <button class="btn btn-forest" onclick="App.renderDashboard()"><i data-lucide="filter"></i><span>Terapkan</span></button>
+        </div>
+
+        <div class="section-meta-row">
+          <h2>Dashboard</h2>
+          <span class="last-updated tabular" id="dashUpdated">-</span>
+        </div>
+
+        <div id="kpiGrid12" class="kpi-grid-12"></div>
+
+        <div class="charts-grid">
+          <div class="card"><div class="card-header"><h3 class="card-title">Tren Kehadiran Guru</h3></div><div class="chart-wrap"><canvas id="chPresensi"></canvas></div></div>
+          <div class="card"><div class="card-header"><h3 class="card-title">Lunas vs Tunggakan</h3></div><div class="chart-wrap"><canvas id="chKeuangan"></canvas></div></div>
+          <div class="card"><div class="card-header"><h3 class="card-title">Validasi RDM</h3></div><div class="chart-wrap" style="display:flex;align-items:center;justify-content:center;"><canvas id="chRdm"></canvas><div class="donut-center"><strong id="rdmPct">0%</strong><span>Divalidasi</span></div></div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Tagihan Perlu Tindak Lanjut</h3>
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" onclick="App.exportDashboardExcel()"><i data-lucide="file-spreadsheet"></i><span>Excel</span></button>
+              <button class="btn btn-forest btn-sm" onclick="App.go('tagihan')"><i data-lucide="arrow-right"></i><span>Kelola Tagihan</span></button>
+            </div>
+          </div>
+          <div class="table-responsive" id="dashTableWrap"></div>
+        </div>
+      </section>
+
+      <!-- SECTION: PRESENSI GURU -->
+      <section id="sec-presensi" class="app-section">
+        <div class="page-header">
+          <div><h1>Presensi Guru</h1><p>Rekap harian/bulanan, hitung keterlambatan otomatis, dan impor CSV mesin absen.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-outline" onclick="App.openImportPresensi()"><i data-lucide="upload"></i><span>Impor CSV</span></button>
+            <button class="btn btn-outline" onclick="App.exportPresensiExcel()"><i data-lucide="file-spreadsheet"></i><span>Excel</span></button>
+            <button class="btn btn-forest" onclick="App.exportPresensiPdf()"><i data-lucide="printer"></i><span>Rekap PDF</span></button>
+            <button class="btn btn-lime" onclick="App.openPresensiModal()"><i data-lucide="plus"></i><span>Input</span></button>
+          </div>
+        </div>
+        <div id="preKpi4" class="kpi-grid-4"></div>
+        <div class="filter-bar">
+          <div class="filter-field"><input id="preSearch" type="search" class="form-control" placeholder="Cari guru..." oninput="App.renderPresensi()"></div>
+          <div class="filter-field"><select id="preStatus" class="form-select" onchange="App.renderPresensi()"><option value="">Semua Status</option><option>Hadir</option><option>Terlambat</option><option>Sakit</option><option>Izin</option><option>Alpha</option></select></div>
+          <div class="filter-field"><input id="preMonth" type="month" class="form-control" onchange="App.renderPresensi()"></div>
+        </div>
+        <div class="card"><div class="table-responsive" id="preTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: TAGIHAN & PEMBAYARAN -->
+      <section id="sec-tagihan" class="app-section">
+        <div class="page-header">
+          <div><h1>Tagihan &amp; Pembayaran</h1><p>Terbit multi-bulan, 1 bukti banyak tagihan (GrupBayar), verifikasi 1 klik, potongan/beasiswa, kwitansi QR HMAC &amp; reminder H-3/H-0.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-outline" onclick="App.openReminderModal()"><i data-lucide="bell-ring"></i><span>Reminder H-3/H-0</span></button>
+            <button class="btn btn-outline" onclick="App.exportTagihanExcel()"><i data-lucide="file-spreadsheet"></i><span>Excel</span></button>
+            <button class="btn btn-forest" onclick="App.openTerbitModal()"><i data-lucide="layers"></i><span>Terbitkan Tagihan</span></button>
+            <button class="btn btn-lime" onclick="App.openBayarModal()"><i data-lucide="plus"></i><span>Ajukan / Catat Bayar</span></button>
+          </div>
+        </div>
+        <div id="tgKpi4" class="kpi-grid-4"></div>
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-tgtab="list" onclick="App.switchTgTab('list')">Daftar Tagihan</button>
+          <button class="tab-btn" data-tgtab="pending" onclick="App.switchTgTab('pending')">Antrean Verifikasi (<span id="tgPendCount">0</span>)</button>
+          <button class="tab-btn" data-tgtab="history" onclick="App.switchTgTab('history')">Pembayaran &amp; Kwitansi</button>
+          <button class="tab-btn" data-tgtab="discount" onclick="App.switchTgTab('discount')">Potongan / Beasiswa</button>
+        </div>
+        <div class="card" id="tgCardBody"><div class="table-responsive" id="tgTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: STRUK & PRINTER THERMAL -->
+      <section id="sec-struk" class="app-section">
+        <div class="page-header">
+          <div><h1>Struk, Resi &amp; Printer Thermal</h1><p>Model struk 58/80mm yang bisa diedit Owner, pratinjau 1:1, Bluetooth ESC/POS, RawBT Android, dan dialog cetak browser.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-lime" onclick="App.testThermalPrint()"><i data-lucide="printer"></i><span>Tes Cetak Thermal</span></button>
+          </div>
+        </div>
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-sttab="editor" onclick="App.switchStTab('editor')">Editor Model Struk</button>
+          <button class="tab-btn" data-sttab="printer" onclick="App.switchStTab('printer')">Pengaturan Printer</button>
+        </div>
+        <div id="stPanelEditor" class="struk-editor-grid">
+          <div class="card">
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Pilih Model</label><select id="stModelSelect" class="form-select" onchange="App.loadSelectedModel()"></select></div>
+              <div class="form-group"><label class="form-label">Lebar Kertas</label><select id="stModelWidth" class="form-select" onchange="App.renderStPreview()"><option value="32">58 mm (32 kolom)</option><option value="48">80 mm (48 kolom)</option></select></div>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Template Direktif (klik penanda: <code>[C]</code> <code>[B]</code> <code>[2]</code> <code>[LR]</code> <code>[QR]</code> <code>[BAR]</code> <code>[BOX]</code> <code>[CUT]</code>)</label>
+              <textarea id="stModelBody" class="form-control" rows="16" style="font-family:monospace;font-size:12.5px;" oninput="App.renderStPreview()"></textarea>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" onclick="App.resetModel()">Reset Bawaan</button>
+              <button class="btn btn-forest btn-sm" onclick="App.saveModel()"><i data-lucide="save"></i><span>Simpan Model</span></button>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h3 class="card-title">Pratinjau 1:1 (Data Contoh)</h3></div>
+            <div class="paper-wrap" id="stLivePaper"></div>
+          </div>
+        </div>
+        <div id="stPanelPrinter" class="card hidden" style="max-width:580px;">
+          <form onsubmit="App.savePrinterSettings(event)">
+            <div class="form-grid-2">
+              <div class="form-group"><label class="form-label">Lebar Default</label><select id="prLebar" class="form-select"><option value="58">58 mm</option><option value="80">80 mm</option></select></div>
+              <div class="form-group"><label class="form-label">Metode Cetak</label><select id="prMetode" class="form-select"><option value="browser">Dialog Cetak Browser (USB/LAN/AirPrint)</option><option value="bt">Web Bluetooth ESC/POS</option><option value="rawbt">RawBT (Android Intent)</option></select></div>
+            </div>
+            <div class="form-grid-2">
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><input type="checkbox" id="prQr" class="rbac-check"> Cetak QR Verifikasi</label>
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><input type="checkbox" id="prCut" class="rbac-check"> Potong Kertas Otomatis</label>
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><input type="checkbox" id="prLogo" class="rbac-check"> Tampilkan Logo</label>
+              <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;"><input type="checkbox" id="prBeep" class="rbac-check"> Beep Setelah Cetak</label>
+            </div>
+            <button type="submit" class="btn btn-forest"><i data-lucide="save"></i><span>Simpan Pengaturan Printer</span></button>
+          </form>
+        </div>
+      </section>
+
+      <!-- SECTION: BUKU INDUK -->
+      <section id="sec-buku_induk" class="app-section">
+        <div class="page-header">
+          <div><h1>Buku Induk Siswa</h1><p>Data pokok identitas, orang tua, status WA, riwayat mutasi &amp; cetak arsip PDF.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-outline" onclick="App.exportSiswaExcel()"><i data-lucide="file-spreadsheet"></i><span>Excel</span></button>
+            <button class="btn btn-lime" onclick="App.openSiswaModal()"><i data-lucide="user-plus"></i><span>Tambah Siswa</span></button>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <div class="filter-field"><input id="swSearch" type="search" class="form-control" placeholder="Cari NIS / NISN / Nama..." oninput="App.renderSiswa()"></div>
+          <div class="filter-field"><select id="swKelas" class="form-select" onchange="App.renderSiswa()"></select></div>
+        </div>
+        <div class="card"><div class="table-responsive" id="swTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: RDM -->
+      <section id="sec-rdm" class="app-section">
+        <div class="page-header">
+          <div><h1>Nilai RDM &amp; Validasi Wali Kelas</h1><p>Impor hasil RDM bertahap (chunk 200 baris), validasi &amp; kunci oleh wali kelas.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-outline" onclick="App.downloadRdmTemplate()"><i data-lucide="download"></i><span>Template CSV</span></button>
+            <button class="btn btn-lime" onclick="App.openImportRdm()"><i data-lucide="upload"></i><span>Impor RDM</span></button>
+          </div>
+        </div>
+        <div id="rdmStrip" class="progress-strip"></div>
+        <div class="filter-bar">
+          <div class="filter-field"><select id="rdmKelas" class="form-select" onchange="App.renderRdm()"></select></div>
+          <div class="filter-field"><select id="rdmSem" class="form-select" onchange="App.renderRdm()"><option value="Ganjil">Ganjil</option><option value="Genap">Genap</option></select></div>
+          <button class="btn btn-forest btn-sm" id="btnValidateRdm" onclick="App.validateRdmKelas()"><i data-lucide="check-check"></i><span>Validasi Kelas Terpilih</span></button>
+        </div>
+        <div class="card"><div class="table-responsive" id="rdmTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: KELAS & MUTASI -->
+      <section id="sec-kelas_mutasi" class="app-section">
+        <div class="page-header">
+          <div><h1>Kelas &amp; Mutasi Siswa</h1><p>Kelola rombel, nominal SPP per kelas, dan riwayat mutasi masuk/keluar/lulus.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-forest" onclick="App.openMutasiModal()"><i data-lucide="arrow-left-right"></i><span>Catat Mutasi</span></button>
+            <button class="btn btn-lime" onclick="App.openKelasModal()"><i data-lucide="plus"></i><span>Tambah Kelas</span></button>
+          </div>
+        </div>
+        <div class="card"><div class="table-responsive" id="kmKelasWrap"></div></div>
+        <div class="card"><h3 class="card-title" style="margin-bottom:12px;">Riwayat Mutasi</h3><div class="table-responsive" id="kmMutasiWrap"></div></div>
+      </section>
+
+      <!-- SECTION: WA & NOTIFIKASI (gas-notifikasi-wa-crm) -->
+      <section id="sec-notifikasi" class="app-section">
+        <div class="page-header">
+          <div><h1>WhatsApp &amp; Notifikasi</h1><p>Antrean asynchronous Fonnte + Email, matriks event on/off, blast batch 10/20/50 &amp; deteksi nomor WA.</p></div>
+        </div>
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-nftab="blast" onclick="App.switchNfTab('blast')">Blast WhatsApp</button>
+          <button class="tab-btn" data-nftab="queue" onclick="App.switchNfTab('queue')">Antrean &amp; Riwayat</button>
+          <button class="tab-btn" data-nftab="config" onclick="App.switchNfTab('config')">Konfigurasi &amp; Matriks</button>
+        </div>
+
+        <div id="nfPanelBlast" class="blast-grid">
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:10px;">1. Pilih Penerima</h3>
+            <div class="header-actions" style="margin-bottom:10px;">
+              <button class="btn btn-outline btn-sm" onclick="App.loadBlastFromCrm()"><i data-lucide="users"></i><span>Muat dari CRM</span></button>
+              <button class="btn btn-forest btn-sm" onclick="App.validateSelectedWa()"><i data-lucide="smartphone-charging"></i><span>Deteksi Nomor WA</span></button>
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:8px;" id="blastSummary">0 penerima siap.</div>
+            <div class="table-responsive" style="max-height:300px;" id="blastAudienceWrap"></div>
+          </div>
+          <div class="card">
+            <h3 class="card-title" style="margin-bottom:10px;">2. Pesan &amp; Ukuran Batch</h3>
+            <div class="form-group"><label class="form-label">Judul Internal Blast</label><input id="blJudul" class="form-control" placeholder="Info Rapat Wali Murid"></div>
+            <div class="form-group"><label class="form-label">Pesan (gunakan <code>{nama}</code>)</label><textarea id="blPesan" class="form-control" rows="5" oninput="App.updateBlastPreview()">Assalamu'alaikum {nama}, kami informasikan kegiatan madrasah...</textarea></div>
+            <div class="form-group"><label class="form-label">Pratinjau Gelembung WA</label><div class="wa-preview" id="blPreview">Assalamu'alaikum Bapak/Ibu, kami informasikan kegiatan madrasah...</div></div>
+            <div class="form-grid-2" style="align-items:end;">
+              <div class="form-group"><label class="form-label">Ukuran Batch</label>
+                <div class="seg-batch" id="blBatchSeg">
+                  <button type="button" data-b="10" onclick="App.setBlastBatch(10)">10</button>
+                  <button type="button" class="active" data-b="20" onclick="App.setBlastBatch(20)">20</button>
+                  <button type="button" data-b="50" onclick="App.setBlastBatch(50)">50</button>
+                </div>
+              </div>
+              <div class="form-group"><label class="form-label">Jeda Detik (mis. 5 atau 3-8)</label><input id="blJeda" class="form-control" value="5"></div>
+            </div>
+            <button class="btn btn-lime" style="width:100%;" onclick="App.startBlast()"><i data-lucide="send"></i><span>Mulai Blast WhatsApp</span></button>
+          </div>
+          <div class="card" style="grid-column:1 / -1;">
+            <div class="card-header"><h3 class="card-title">Riwayat Blast</h3></div>
+            <div class="table-responsive" id="blastHistoryWrap"></div>
+          </div>
+        </div>
+
+        <div id="nfPanelQueue" class="card hidden">
+          <div class="card-header">
+            <h3 class="card-title">Antrean Pengiriman</h3>
+            <div class="header-actions">
+              <button class="btn btn-outline btn-sm" onclick="App.retryFailedNotif()">Ulangi Gagal</button>
+              <button class="btn btn-forest btn-sm" onclick="App.processQueueNow()">Proses Sekarang</button>
+            </div>
+          </div>
+          <div class="table-responsive" id="nfQueueWrap"></div>
+        </div>
+
+        <div id="nfPanelConfig" class="card hidden">
+          <div id="nfConfigWrap"></div>
+        </div>
+      </section>
+
+      <!-- SECTION: CRM KONTAK (gas-notifikasi-wa-crm) -->
+      <section id="sec-crm" class="app-section">
+        <div class="page-header">
+          <div><h1>CRM Kontak</h1><p>Satu layar memantau seluruh kontak (Nama &bull; Email &bull; WhatsApp), status WA, duplikat, opt-out &amp; riwayat interaksi.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-outline" onclick="App.checkCrmDuplicates()"><i data-lucide="copy-check"></i><span>Cek Duplikat</span></button>
+            <button class="btn btn-outline" onclick="App.exportCrmExcel()"><i data-lucide="file-spreadsheet"></i><span>Excel</span></button>
+            <button class="btn btn-forest" onclick="App.syncCrmNow()"><i data-lucide="refresh-cw"></i><span>Sinkron Sekarang</span></button>
+            <button class="btn btn-lime" onclick="App.openCrmAddModal()"><i data-lucide="user-plus"></i><span>Kontak Manual</span></button>
+          </div>
+        </div>
+        <div id="crmKpi6" class="kpi-grid-6"></div>
+        <div class="filter-bar">
+          <div class="filter-field"><input id="crmSearch" type="search" class="form-control" placeholder="Cari nama, email, WA..." oninput="App.renderCrm()"></div>
+          <div class="filter-field"><select id="crmSegmen" class="form-select" onchange="App.renderCrm()"><option value="">Semua Segmen</option><option>Wali Siswa</option><option>Guru &amp; Tendik</option><option>Manual</option></select></div>
+          <div class="filter-field"><select id="crmStatusWa" class="form-select" onchange="App.renderCrm()"><option value="">Semua Status WA</option><option value="Terdaftar">Terdaftar WA</option><option value="Tidak Terdaftar">Tidak Terdaftar</option><option value="BELUM">Belum Dicek</option></select></div>
+          <button class="btn btn-outline btn-sm" onclick="App.bulkOptOut()">Opt-out Terpilih</button>
+          <button class="btn btn-success-outline btn-sm" onclick="App.sendSelectedCrmToBlast()">Blast ke Terpilih</button>
+        </div>
+        <div class="card"><div class="table-responsive" id="crmTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: DATA GURU -->
+      <section id="sec-guru" class="app-section">
+        <div class="page-header">
+          <div><h1>Data Guru &amp; Tendik</h1><p>Kelola data pendidik &amp; pemetaan ID mesin absen.</p></div>
+          <button class="btn btn-lime" onclick="App.openGuruModal()"><i data-lucide="user-plus"></i><span>Tambah Guru</span></button>
+        </div>
+        <div class="card"><div class="table-responsive" id="guruTableWrap"></div></div>
+      </section>
+
+      <!-- SECTION: USERS & RBAC -->
+      <section id="sec-users_rbac" class="app-section">
+        <div class="page-header">
+          <div><h1>Pengguna &amp; RBAC</h1><p>Manajemen akun login &amp; matriks hak akses per peran.</p></div>
+          <div class="header-actions">
+            <button class="btn btn-lime" onclick="App.openUserModal()"><i data-lucide="user-plus"></i><span>Tambah Akun</span></button>
+            <button class="btn btn-forest" onclick="App.saveRbacMatrix()"><i data-lucide="save"></i><span>Simpan RBAC</span></button>
+          </div>
+        </div>
+        <div class="card"><h3 class="card-title" style="margin-bottom:10px;">Daftar Akun</h3><div class="table-responsive" id="usersWrap"></div></div>
+        <div class="card"><h3 class="card-title" style="margin-bottom:10px;">Matriks Hak Akses (Lihat / Ubah / Ekspor)</h3><div class="table-responsive" id="rbacWrap"></div></div>
+      </section>
+
+      <!-- SECTION: MASTER & RAHASIA SCRIPT PROPERTIES -->
+      <section id="sec-master_kop" class="app-section">
+        <div class="page-header"><div><h1>Master, Kop Surat &amp; Rahasia Script Properties</h1><p>Pengaturan profil madrasah &amp; penyimpanan token aman (hanya tampil tersamar).</p></div></div>
+        <div class="card" id="masterWrap"></div>
+      </section>
+
+      <!-- SECTION: AUDIT, BACKUP & MIGRASI -->
+      <section id="sec-audit_backup" class="app-section">
+        <div class="page-header">
+          <div><h1>Audit Log, Backup &amp; Migrasi Database</h1><p>Pantau aktivitas, salin database ke Drive, atau delta-sync dari spreadsheet lama.</p></div>
+          <button class="btn btn-lime" onclick="App.runBackupNow()"><i data-lucide="cloud-upload"></i><span>Backup Sekarang</span></button>
+        </div>
+        <div class="card">
+          <h3 class="card-title" style="margin-bottom:8px;">Migrasi Spreadsheet Lama (Read-Only Sumber &bull; Dry-Run &bull; Delta-Sync)</h3>
+          <div class="filter-bar" style="padding:0;border:none;box-shadow:none;background:transparent;">
+            <input id="migSourceId" class="form-control" style="flex:1;" placeholder="Tempel ID atau URL Spreadsheet lama...">
+            <button class="btn btn-outline" onclick="App.runMigrasi(true)">Pindai (Dry-Run)</button>
+            <button class="btn btn-forest" onclick="App.runMigrasi(false)">Jalankan Delta-Sync</button>
+          </div>
+          <div id="migOut" style="margin-top:12px;"></div>
+        </div>
+        <div class="card"><h3 class="card-title" style="margin-bottom:10px;">Riwayat Backup Drive</h3><div class="table-responsive" id="backupWrap"></div></div>
+        <div class="card"><h3 class="card-title" style="margin-bottom:10px;">Audit Log Terbaru</h3><div class="table-responsive" id="auditWrap"></div></div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Nav -->
+  <nav id="mobileBottomNav" class="mobile-bottom-nav hidden" aria-label="Navigasi Mobile">
+    <div class="mobile-bottom-nav-inner">
+      <button class="mbn-btn active" data-sec="dashboard" onclick="App.go('dashboard')"><i data-lucide="layout-dashboard"></i><span>Beranda</span></button>
+      <button class="mbn-btn" data-sec="presensi" onclick="App.go('presensi')"><i data-lucide="calendar-check-2"></i><span>Presensi</span></button>
+      <button class="mbn-btn" data-sec="tagihan" onclick="App.go('tagihan')"><i data-lucide="wallet"></i><span>Tagihan</span></button>
+      <button class="mbn-btn" data-sec="notifikasi" onclick="App.go('notifikasi')"><i data-lucide="message-circle"></i><span>WA</span></button>
+      <button class="mbn-btn" data-sec="crm" onclick="App.go('crm')"><i data-lucide="contact-round"></i><span>CRM</span></button>
+    </div>
+  </nav>
+
+  <!-- Generic Modal -->
+  <div id="genericModal" class="modal-overlay" role="dialog" aria-modal="true">
+    <div class="modal-box" id="genericModalBox">
+      <div class="modal-header"><h3 class="modal-title" id="genericModalTitle">-</h3><button class="icon-btn" style="width:34px;height:34px;" onclick="App.closeModal('genericModal')"><i data-lucide="x"></i></button></div>
+      <div class="modal-body" id="genericModalBody"></div>
+      <div class="modal-footer" id="genericModalFooter"></div>
+    </div>
+  </div>
+
+  <!-- Preview Modal (PDF / Kwitansi QR / Thermal) -->
+  <div id="previewModal" class="modal-overlay" role="dialog" aria-modal="true">
+    <div class="modal-box modal-lg">
+      <div class="modal-header"><h3 class="modal-title" id="previewModalTitle">Pratinjau</h3><button class="icon-btn" style="width:34px;height:34px;" onclick="App.closeModal('previewModal')"><i data-lucide="x"></i></button></div>
+      <div class="modal-body" id="previewModalBody"></div>
+      <div class="modal-footer" id="previewModalFooter"><button class="btn btn-outline" onclick="App.closeModal('previewModal')">Tutup</button></div>
+    </div>
+  </div>
+
+  <!-- Standalone Bukti Lightbox (di luar modal bertingkat — prinsip #12 gas-tagihan-pembayaran) -->
+  <div id="buktiLightbox" class="bukti-lightbox hidden" onclick="this.classList.add('hidden')">
+    <img id="buktiLightboxImg" src="" alt="Bukti transfer" onclick="event.stopPropagation()">
+    <button class="btn btn-lime" onclick="document.getElementById('buktiLightbox').classList.add('hidden')">Tutup Pratinjau</button>
+  </div>
+
+  <div id="qrStage" class="hidden"></div>
+
+  <script defer src="./js/config.js?v=2.0.0"></script>
+  <script defer src="./js/turbo.js?v=2.0.0"></script>
+  <script defer src="./js/struk.js?v=2.0.0"></script>
+  <script defer src="./js/app.js?v=2.0.0"></script>
+</body>
+</html>
